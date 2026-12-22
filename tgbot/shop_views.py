@@ -49,6 +49,23 @@ def _wallet_of(profile) -> int:
     return int(getattr(profile, "wallet_balance", 0) or 0)
 
 
+# Egasi, 2026-12-22: so'mli hamyon yashirin (services/wallet.HIDDEN) — so'mli mahsulot/auksionlar
+# ro'yxatda yo'q, xarid/taklif qabul qilinmaydi, sahifaga hamyon balansi berilmaydi (null — qator
+# ko'rinmaydi). Mahsulotlar bazada turadi; HIDDEN=False qilinsa qaytadi.
+def _som_hidden() -> bool:
+    from tgbot.services import wallet as _w
+    return _w.is_live_launch() and _w.HIDDEN
+
+
+def _wallet_public(profile):
+    return None if _som_hidden() else _wallet_of(profile)
+
+
+def _shown_products(qs):
+    from tgbot.models import CURRENCY_SOM
+    return qs.exclude(currency=CURRENCY_SOM) if _som_hidden() else qs
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # initData verification.
 #
@@ -221,7 +238,7 @@ def api_auction_details(request: HttpRequest) -> JsonResponse:
     except (ValueError, TypeError):
         return JsonResponse({"ok": False, "error": "invalid_product_id"}, status=400)
 
-    product = ShopProduct.objects.filter(id=product_id, is_active=True, is_auction=True).first()
+    product = _shown_products(ShopProduct.objects.filter(id=product_id, is_active=True, is_auction=True)).first()
     if not product:
         return JsonResponse({"ok": False, "error": "auction_not_found"}, status=404)
 
@@ -256,7 +273,7 @@ def api_auction_details(request: HttpRequest) -> JsonResponse:
         "my_rank": my_rank,
         "is_ended": is_ended,
         "balance": int(viewer.ball or 0) if viewer else None,
-        "wallet_balance": _wallet_of(viewer) if viewer else None,
+        "wallet_balance": _wallet_public(viewer) if viewer else None,
         "signed_in": bool(viewer),
     })
 
@@ -281,9 +298,9 @@ def api_bid(request: HttpRequest) -> JsonResponse:
     try:
         with transaction.atomic():
             user = TelegramProfile.objects.select_for_update().get(id=request.tg_profile.id)
-            product = ShopProduct.objects.select_for_update().filter(
+            product = _shown_products(ShopProduct.objects.select_for_update().filter(
                 id=product_id, is_active=True, is_auction=True,
-            ).first()
+            )).first()
             if not product:
                 return JsonResponse({"ok": False, "error": "auction_not_found"}, status=404)
 
@@ -298,6 +315,8 @@ def api_bid(request: HttpRequest) -> JsonResponse:
                     "ok": False,
                     "error": "premium_required",
                     "message": ("👛 Bu auksionda hamyonini bir martada 15 000 so'm va undan ko'p to'ldirgan kitobxonlar qatnasha oladi."
+                                if _wallet.shown(user) else
+                                "⭐️ Bu auksionda faqat imtiyozli kitobxonlar qatnasha oladi."
                                 if _wallet.launched(user) else
                                 "⭐️ Bu auksionda faqat Premium a'zolar qatnasha oladi."),
                 }, status=403)
@@ -392,7 +411,7 @@ def api_bid(request: HttpRequest) -> JsonResponse:
     return JsonResponse({
         "ok": True,
         "balance": new_balance,
-        "wallet_balance": _wallet_of(user),
+        "wallet_balance": _wallet_public(user),
         "my_bid": bid_amount,
         "message": "Stavkangiz muvaffaqiyatli qabul qilindi!",
     })
@@ -498,7 +517,7 @@ def api_products_public(request: HttpRequest) -> JsonResponse:
 
     cached = cache.get("kc_shop_products_public_v1")
     if cached is None:
-        products = list(ShopProduct.objects.filter(is_active=True).order_by("sort_order", "-created_at"))
+        products = list(_shown_products(ShopProduct.objects.filter(is_active=True)).order_by("sort_order", "-created_at"))
         products.sort(key=lambda p: not p.is_available)
         cached = [_product_payload(p, request) for p in products]
         cache.set("kc_shop_products_public_v1", cached, 20)
@@ -509,7 +528,7 @@ def api_products_public(request: HttpRequest) -> JsonResponse:
 @require_GET
 @_require_authed_admin
 def api_products(request: HttpRequest) -> JsonResponse:
-    products = list(ShopProduct.objects.filter(is_active=True).order_by("sort_order", "-created_at"))
+    products = list(_shown_products(ShopProduct.objects.filter(is_active=True)).order_by("sort_order", "-created_at"))
     # In-stock items first (admin's sort_order/-created_at order preserved within
     # each group) — sold-out items sink to the bottom instead of cluttering the top.
     products.sort(key=lambda p: not p.is_available)
@@ -520,7 +539,7 @@ def api_products(request: HttpRequest) -> JsonResponse:
             "telegram_id": request.tg_profile.telegram_id,
             "full_name": request.tg_profile.full_name or "",
             "balance": int(request.tg_profile.ball or 0),
-            "wallet_balance": _wallet_of(request.tg_profile),
+            "wallet_balance": _wallet_public(request.tg_profile),
             "active_theme": request.tg_profile.active_theme,
             "unlocked_themes": request.tg_profile.unlocked_themes or [],
         },
@@ -536,7 +555,7 @@ def api_me(request: HttpRequest) -> JsonResponse:
         "telegram_id": request.tg_profile.telegram_id,
         "full_name": request.tg_profile.full_name or "",
         "balance": int(request.tg_profile.ball or 0),
-        "wallet_balance": _wallet_of(request.tg_profile),
+        "wallet_balance": _wallet_public(request.tg_profile),
         "active_theme": request.tg_profile.active_theme,
         "unlocked_themes": request.tg_profile.unlocked_themes or [],
     })
@@ -567,9 +586,9 @@ def api_buy(request: HttpRequest) -> JsonResponse:
     try:
         with transaction.atomic():
             user = TelegramProfile.objects.select_for_update().get(id=request.tg_profile.id)
-            product = ShopProduct.objects.select_for_update().filter(
+            product = _shown_products(ShopProduct.objects.select_for_update().filter(
                 id=product_id, is_active=True,
-            ).first()
+            )).first()
             if not product or product.is_charity or product.is_auction:
                 return JsonResponse({"ok": False, "error": "product_unavailable"}, status=400)
             if product.stock_qty is not None and product.stock_qty <= 0:
@@ -647,7 +666,7 @@ def api_buy(request: HttpRequest) -> JsonResponse:
             "currency": purchase.currency,
         },
         "balance": int(user.ball or 0),
-        "wallet_balance": _wallet_of(user),
+        "wallet_balance": _wallet_public(user),
     })
 
 

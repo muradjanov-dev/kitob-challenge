@@ -605,7 +605,7 @@ async def age_pick(call: types.CallbackQuery, state: FSMContext):
     # congratulation, right at registration.
     from html import escape
     from tgbot.services import wallet as _wallet
-    if _wallet.launched(user):
+    if _wallet.shown(user):          # yashirin bo'lsa (wallet.HIDDEN) — so'm sovg'asi ham, xabari ham yo'q
         try:
             got = await sync_to_async(_wallet.ensure_launch_credit)(user)
             if got.get("bonus"):

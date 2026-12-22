@@ -68,7 +68,9 @@ def price_for(q_count) -> int:
 
 
 def balances(user) -> dict:
-    return {SOM: int(getattr(user, "wallet_balance", 0) or 0), KITOBCHA: int(user.ball or 0)}
+    from tgbot.services import wallet
+    som = int(getattr(user, "wallet_balance", 0) or 0) if wallet.shown(user) else 0   # yashirin hamyon — 0
+    return {SOM: som, KITOBCHA: int(user.ball or 0)}
 
 
 def can_afford(user, amount, currency=None) -> bool:
@@ -81,6 +83,11 @@ def can_start(user) -> bool:
 
 
 def price_text(amount=None) -> str:
+    from tgbot.services import wallet
+    if wallet.hidden_now():
+        if amount is None:
+            return f"savoliga {PRICE_PER_QUESTION} Kitobcha"
+        return f"{amount:,} Kitobcha".replace(",", " ")
     if amount is None:
         return f"savoliga {PRICE_PER_QUESTION} so'm yoki {PRICE_PER_QUESTION} Kitobcha"
     return f"{amount:,} so'm yoki {amount:,} Kitobcha".replace(",", " ")

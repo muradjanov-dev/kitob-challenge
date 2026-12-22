@@ -43,6 +43,7 @@ def give_back(bid, product) -> bool:
 def refunded_words(product, amount) -> str:
     """'<b>500 Kitobchangiz</b>' / '<b>50 000 so'm</b> hamyoningizga'."""
     if product.is_som:
+        # Yashirin so'mli auksionlar yangi taklif olmaydi; eskilari qaytarilsa ham pul joyiga tushadi.
         return f"<b>{amount:,} so'm</b> hamyoningizga".replace(",", " ")
     return f"<b>{amount} Kitobchangiz</b>"
 

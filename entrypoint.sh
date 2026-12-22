@@ -64,6 +64,9 @@ for raw in admins.split(","):
 PY
   fi
 
+  echo "=== Admin news (once per key) ==="
+  python manage.py admin_news || echo "admin_news failed (non-fatal)"
+
   # Optional: one-shot test broadcast of a random inspiration to all users.
   # Set BROADCAST_INSPIRATION_ON_BOOT=1 on the web service for the deploy,
   # then unset after the broadcast fires.

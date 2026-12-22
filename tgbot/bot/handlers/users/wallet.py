@@ -180,7 +180,16 @@ def charged_text(user, res) -> str:
     return f"👛 {what} yechildi: {' + '.join(parts)}.{bonus}\nQoldiq: <b>{_som(res['balance'])} so'm</b>."
 
 
+async def _main_menu(message: types.Message, user) -> None:
+    """Hamyon yashirin (wallet.HIDDEN): eski tugma/buyruq bosilsa — oddiy bosh menyu, hamyon so'zi yo'q."""
+    from tgbot.bot.keyboards.reply import main_markup_for_user
+    await message.answer("🏠", reply_markup=main_markup_for_user(user))
+
+
 async def show_wallet(message: types.Message, user) -> None:
+    if not wallet.shown(user):
+        await _main_menu(message, user)
+        return
     await sync_to_async(wallet.ensure_launch_credit)(user)
     text = await sync_to_async(wallet_text)(user)
     await message.answer(text, parse_mode="HTML", reply_markup=wallet_kb(user))
@@ -257,6 +266,9 @@ async def wallet_command(message: types.Message, state: FSMContext):
         await message.answer("Avval /start bosing.")
         return
     await state.finish()
+    if wallet.hidden_for(user):
+        await _main_menu(message, user)
+        return
     if not wallet.launched(user):
         await message.answer(
             "👛 Hamyon <b>1-noyabrdan</b> ishga tushadi. Kuting — tez orada! 🚀"
@@ -271,7 +283,7 @@ async def wallet_command(message: types.Message, state: FSMContext):
 async def wallet_open(call: types.CallbackQuery, state: FSMContext):
     await call.answer()
     user = await aget_user(call.from_user.id)
-    if user and wallet.launched(user):
+    if user and wallet.shown(user):
         await state.finish()
         await show_wallet(call.message, user)
 
@@ -279,7 +291,7 @@ async def wallet_open(call: types.CallbackQuery, state: FSMContext):
 @dp.callback_query_handler(lambda c: c.data == "wallet:feeok", state="*")
 async def wallet_fee_ok(call: types.CallbackQuery, state: FSMContext):
     user = await aget_user(call.from_user.id)
-    if not user or not wallet.launched(user):
+    if not user or not wallet.shown(user):
         await call.answer()
         return
     await sync_to_async(wallet.confirm_fee)(user)
@@ -310,7 +322,7 @@ async def wallet_fee_no(call: types.CallbackQuery, state: FSMContext):
 async def wallet_toggle_kitobcha(call: types.CallbackQuery):
     from tgbot.models import TelegramProfile
     user = await aget_user(call.from_user.id)
-    if not user:
+    if not user or not wallet.shown(user):
         await call.answer()
         return
     user.wallet_use_kitobcha = not user.wallet_use_kitobcha
@@ -329,7 +341,7 @@ async def wallet_history(call: types.CallbackQuery):
     from tgbot.models import WalletTransaction
     user = await aget_user(call.from_user.id)
     await call.answer()
-    if not user:
+    if not user or not wallet.shown(user):
         return
     rows = await sync_to_async(list)(WalletTransaction.objects.filter(user=user).order_by("-created_at")[:12])
     ru = _lang(user) == "ru"
@@ -375,7 +387,7 @@ async def _ask_receipt(message: types.Message, user, amount: int, state: FSMCont
 async def wallet_topup_preset(call: types.CallbackQuery, state: FSMContext):
     await call.answer()
     user = await aget_user(call.from_user.id)
-    if not user or not wallet.launched(user):
+    if not user or not wallet.shown(user):
         return
     if call.message.chat.type != "private":
         return
@@ -390,7 +402,7 @@ async def wallet_topup_preset(call: types.CallbackQuery, state: FSMContext):
 async def wallet_topup_custom(call: types.CallbackQuery, state: FSMContext):
     await call.answer()
     user = await aget_user(call.from_user.id)
-    if not user or not wallet.launched(user) or call.message.chat.type != "private":
+    if not user or not wallet.shown(user) or call.message.chat.type != "private":
         return
     await state.finish()
     await WalletStates.amount.set()
@@ -409,7 +421,7 @@ def _is_back(text) -> bool:
 @dp.message_handler(state=WalletStates.amount, content_types=types.ContentType.ANY)
 async def wallet_topup_amount(message: types.Message, state: FSMContext):
     user = await aget_user(message.from_user.id)
-    if _is_back(message.text):
+    if _is_back(message.text) or not wallet.shown(user):
         await state.finish()
         await message.answer("🏠", reply_markup=main_markup(language=_lang(user)))
         return
@@ -473,7 +485,7 @@ async def wallet_receipt_photo(message: types.Message, state: FSMContext):
 @dp.message_handler(state=WalletStates.receipt, content_types=types.ContentType.ANY)
 async def wallet_receipt_other(message: types.Message, state: FSMContext):
     user = await aget_user(message.from_user.id)
-    if _is_back(message.text):
+    if _is_back(message.text) or not wallet.shown(user):
         await state.finish()
         await message.answer("🏠", reply_markup=main_markup(language=_lang(user)))
         return

@@ -318,12 +318,21 @@ _RECENT_KEY = "inspiration_recent"
 _RECENT_KEEP = 25
 
 
+def _mentions_wallet(t: str) -> bool:
+    low = t.lower()
+    return "hamyon" in low or "so'm" in low or "so‘m" in low
+
+
 def pick_inspiration() -> str:
     """One text for this send: a rubric piece about every other time,
     otherwise a one-liner; the last 25 picks are not repeated."""
     from django.core.cache import cache
     recent = cache.get(_RECENT_KEY) or []
     pool = RUBRIC_TEXTS if random.random() < 0.5 else SHORT_TEXTS
+    from tgbot.services import wallet as _w
+    if _w.hidden_now():
+        # So'mli hamyon yashirin (wallet.HIDDEN): hamyon/so'm haqidagi matnlar chiqmaydi.
+        pool = [t for t in pool if not _mentions_wallet(t)] or pool
     text = random.choice([t for t in pool if t not in recent] or pool)
     cache.set(_RECENT_KEY, (recent + [text])[-_RECENT_KEEP:], 60 * 60 * 24 * 14)
     return text

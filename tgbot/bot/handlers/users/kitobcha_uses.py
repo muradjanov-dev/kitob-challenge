@@ -29,6 +29,20 @@ def _n(v) -> str:
 
 
 def _menu_text(user) -> str:
+    if wallet.hidden_for(user):
+        # So'mli hamyon yashirin (wallet.HIDDEN, egasi 2026-12-22): so'mga bog'liq bandlar (hamyoncha,
+        # ustozlik — yangi kitobxon hamyoniga so'm) ko'rinmaydi.
+        return (
+            "🪙 <b>Kitobcha bilan nima qilish mumkin?</b>\n\n"
+            f"Balansingiz: <b>{_n(user.ball)}</b> Kitobcha\n\n"
+            f"🎁 <b>Sovg'a qilish</b> — istalgan kitobxonga Kitobcha o'tkazing (imtiyozlilar uchun, kuniga "
+            f"{_n(ku.TRANSFER_DAILY_CAP)} tagacha).\n\n"
+            f"🖼 <b>Hisobot ramkasi</b> — guruhdagi hisobotingizni bezang: {ku.FRAME_DAYS} kun = "
+            f"{_n(ku.FRAME_PRICE)} Kitobcha.\n\n"
+            f"🏛 <b>Hurmatli kitobxonlar devori</b> — ismingiz devorda abadiy qoladi: {_n(ku.WALL_PRICE)} Kitobcha.\n\n"
+            "🛡 <b>Do'stni qutqarish</b> — kimningdir streaki kuyish arafasida bo'lsa, bot sizdan yordam "
+            "so'rashi mumkin. Bir necha bosish bilan streak muzlatish sovg'a qilasiz."
+        )
     return (
         "🪙 <b>Kitobcha bilan nima qilish mumkin?</b>\n\n"
         f"Balansingiz: <b>{_n(user.ball)}</b> Kitobcha\n\n"
@@ -48,6 +62,11 @@ def _menu_text(user) -> str:
 
 def _menu_kb() -> InlineKeyboardMarkup:
     kb = InlineKeyboardMarkup(row_width=2)
+    if wallet.hidden_now():
+        kb.add(InlineKeyboardButton("🎁 Sovg'a qilish", callback_data="kuse:give"),
+               InlineKeyboardButton("🖼 Ramka", callback_data="kuse:frames"))
+        kb.add(InlineKeyboardButton("🏛 Hurmatli kitobxonlar devori", callback_data="kuse:wall"))
+        return kb
     kb.add(InlineKeyboardButton("🎁 Sovg'a qilish", callback_data="kuse:give"),
            InlineKeyboardButton("🎓 Ustoz bo'lish", callback_data="kuse:mentor"))
     kb.add(InlineKeyboardButton("🔄 Hamyonchaga", callback_data="kuse:pot"),
@@ -138,7 +157,8 @@ async def kuse_cancel_text(message: types.Message, state: FSMContext):
 async def kuse_give(call: types.CallbackQuery, state: FSMContext):
     user = await aget_user(call.from_user.id)
     if not user or not await sync_to_async(wallet.is_member)(user):
-        await call.answer(f"🎁 Kitobcha sovg'a qilish imtiyozli kitobxonlar uchun: hamyonni bir martada "
+        await call.answer("🎁 Kitobcha sovg'a qilish imtiyozli kitobxonlar uchun." if wallet.hidden_for(user) else
+                          f"🎁 Kitobcha sovg'a qilish imtiyozli kitobxonlar uchun: hamyonni bir martada "
                           f"{_n(wallet.MEMBER_MIN)} so'm va undan ko'p to'ldiring.", show_alert=True)
         return
     await call.answer()
@@ -218,6 +238,8 @@ async def kuse_give_ok(call: types.CallbackQuery, state: FSMContext):
 @dp.callback_query_handler(lambda c: c.data == "kuse:mentor", state="*")
 async def kuse_mentor(call: types.CallbackQuery, state: FSMContext):
     await call.answer()
+    if wallet.hidden_now():
+        return
     await KitobchaStates.mentor_who.set()
     await call.message.answer(
         f"🎓 Kimga ustoz bo'lasiz? So'nggi {ku.MENTOR_NEWCOMER_DAYS} kunda qo'shilgan kitobxonni tanlang "
@@ -248,6 +270,9 @@ async def kuse_mentor_who(message: types.Message, state: FSMContext):
 @dp.callback_query_handler(lambda c: c.data and c.data.startswith("kuse:mdays:"), state="*")
 async def kuse_mentor_days(call: types.CallbackQuery, state: FSMContext):
     _, _, rid, days = call.data.split(":")
+    if wallet.hidden_now():
+        await call.answer()
+        return
     user = await aget_user(call.from_user.id)
     r = await _profile(int(rid))
     res = await sync_to_async(ku.mentor)(user, r, int(days))
@@ -271,6 +296,8 @@ async def kuse_mentor_days(call: types.CallbackQuery, state: FSMContext):
 async def kuse_pot(call: types.CallbackQuery, state: FSMContext):
     user = await aget_user(call.from_user.id)
     await call.answer()
+    if not user or wallet.hidden_for(user):
+        return
     left = await sync_to_async(ku.pot_left_this_month)(user)
     can = min(int(user.ball or 0), left) // ku.POT_STEP * ku.POT_STEP
     text = (f"🔄 <b>Kitobcha → Kitob hamyonchasi</b>\n\n1 Kitobcha = 1 so'm. Bu oy yana <b>{_n(left)}</b> tagacha "
@@ -289,6 +316,8 @@ async def kuse_pot(call: types.CallbackQuery, state: FSMContext):
 async def kuse_pot_go(call: types.CallbackQuery, state: FSMContext):
     amount = int(call.data.split(":")[-1])
     await call.answer()
+    if wallet.hidden_now():
+        return
     kb = InlineKeyboardMarkup(row_width=2).add(
         InlineKeyboardButton("✅ Ha", callback_data=f"kuse:potok:{amount}"),
         InlineKeyboardButton("❌ Yo'q", callback_data="kuse:cancel"))
@@ -299,6 +328,9 @@ async def kuse_pot_go(call: types.CallbackQuery, state: FSMContext):
 @dp.callback_query_handler(lambda c: c.data and c.data.startswith("kuse:potok:"), state="*")
 async def kuse_pot_ok(call: types.CallbackQuery, state: FSMContext):
     user = await aget_user(call.from_user.id)
+    if not user or wallet.hidden_for(user):
+        await call.answer()
+        return
     res = await sync_to_async(ku.to_pot)(user, int(call.data.split(":")[-1]))
     if not res["ok"]:
         msg = (f"Bu oy yana {_n(res.get('left'))} tagacha mumkin." if res["error"] == "monthly_cap"

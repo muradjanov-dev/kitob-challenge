@@ -18,6 +18,12 @@ from django.utils import timezone
 
 # client will be initialized dynamically inside handlers using the environment variable
 
+def _member_note() -> str:
+    """Hamyon reklamasi — so'mli hamyon yashirin bo'lsa (wallet.HIDDEN) bo'sh."""
+    from tgbot.services import wallet as _w
+    return "" if _w.hidden_now() else "💎 Hamyonini bir martada 15 000 so'm va undan ko'p to'ldirganlar har kuni bepul tuzadi."
+
+
 
 # ── Global admission control ────────────────────────────────────────────────
 # The per-user daily cap bounds any one person but says nothing about how many
@@ -258,6 +264,23 @@ async def _ask_payment(message, user, q_count, t_limit):
     price = billing.price_for(q_count)
     bal = billing.balances(user)
     kb = InlineKeyboardMarkup(row_width=1)
+    from tgbot.services import wallet as _wallet
+    if not _wallet.shown(user):
+        # So'mli hamyon yashirin (wallet.HIDDEN, egasi 2026-12-22) — faqat Kitobcha.
+        kb.add(InlineKeyboardButton(
+            f"🪙 {_som(price)} Kitobcha" + ("" if bal[billing.KITOBCHA] >= price else " (yetarli emas)"),
+            callback_data="aiqz_pay:kitobcha"))
+        await message.edit_text(
+            "🤖 <b>AI yordamida Quiz yaratish</b>\n\n"
+            f"Savollar soni: <b>{q_count} ta</b> · savol vaqti: <b>{t_limit} soniya</b>\n\n"
+            f"💳 Narx: <b>{q_count} × {billing.PRICE_PER_QUESTION} = {_som(price)} Kitobcha</b>\n"
+            f"🪙 Sizda: <b>{_som(bal[billing.KITOBCHA])}</b> Kitobcha\n\n"
+            "<i>To'lov AI ishga tushishidan oldin olinadi; quiz yaratilmasa — to'liq, kamroq savol chiqsa — "
+            "farqi qaytariladi.</i>",
+            parse_mode="HTML", reply_markup=kb,
+        )
+        await AIQuizCreateState.payment.set()
+        return
     kb.add(InlineKeyboardButton(
         f"💵 {_som(price)} so'm — hamyondan" + ("" if bal[billing.SOM] >= price else " (yetarli emas)"),
         callback_data="aiqz_pay:som"))
@@ -285,6 +308,10 @@ async def process_payment_choice(call: types.CallbackQuery, state: FSMContext):
         await call.answer()
         return
     user = await aget_user(call.from_user.id)
+    from tgbot.services import wallet as _wallet
+    if currency == billing.SOM and not _wallet.shown(user):
+        await call.answer()
+        return
     data = await state.get_data()
     q_count, t_limit = data.get("question_count", 5), data.get("time_limit", 30)
     price = billing.price_for(q_count)
@@ -545,8 +572,8 @@ Return ONLY valid JSON in the following format:
         if how == billing.FREE_TRY:
             await message.answer(
                 "🎉 Bepul sinovingizdan foydalandingiz!\n\n"
-                f"Keyingi quizlar — {billing.price_text()} (o'zingiz tanlaysiz). "
-                "💎 Hamyonini bir martada 15 000 so'm va undan ko'p to'ldirganlar har kuni bepul tuzadi.",
+                f"Keyingi quizlar — {billing.price_text()}. "
+                + _member_note(),
                 parse_mode="HTML",
             )
         elif how == billing.PAID:

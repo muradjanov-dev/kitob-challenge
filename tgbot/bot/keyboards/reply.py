@@ -84,8 +84,12 @@ def main_markup(language="uz", is_admin=False):
     if active_boom:
         kb.row(InlineKeyboardButton(text=f"🌟 {active_boom.title}", callback_data=f"join_boom:{active_boom.id}"))
     # The shop lives on the native chat menu button and inside the site.
-    kb.row(InlineKeyboardButton(text=labels["wallet"], callback_data="menu:premium"),
-           InlineKeyboardButton(text=labels["cabinet"], callback_data="menu:cabinet"))
+    # Hamyon yashirin (wallet.HIDDEN, egasi 2026-12-22): tugma umuman yo'q — Kabinet yolg'iz.
+    if _wallet.is_live_launch() and _wallet.HIDDEN:
+        kb.row(InlineKeyboardButton(text=labels["cabinet"], callback_data="menu:cabinet"))
+    else:
+        kb.row(InlineKeyboardButton(text=labels["wallet"], callback_data="menu:premium"),
+               InlineKeyboardButton(text=labels["cabinet"], callback_data="menu:cabinet"))
     kb.row(InlineKeyboardButton(text=labels["reyting"], callback_data="menu:reyting"),
            InlineKeyboardButton(text=labels["kitobcha"], callback_data="kuse:menu"))
     kb.row(InlineKeyboardButton(text=labels["quiz"], callback_data="menu:quiz"),

@@ -712,14 +712,19 @@ def list_user_achievements(user: TelegramProfile):
         UserAchievement.objects.filter(user=user).values_list("code", flat=True)
     )
     out = []
+    from tgbot.services import wallet as _wallet
+    _hide = _wallet.hidden_now()   # so'mli hamyon yashirin — hamyonni eslatadigan maslahat ko'rsatilmaydi
     for ach in ACHIEVEMENTS:
+        _h_uz, _h_ru = ach.get("hint_uz"), ach.get("hint_ru")
+        if _hide and ach["code"].startswith("prem_"):
+            _h_uz, _h_ru = None, None
         out.append({
             "code": ach["code"],
             "emoji": ach["emoji"],
             "title_uz": ach["title_uz"],
             "title_ru": ach["title_ru"],
-            "hint_uz": ach.get("hint_uz"),
-            "hint_ru": ach.get("hint_ru"),
+            "hint_uz": _h_uz,
+            "hint_ru": _h_ru,
             "unlocked": ach["code"] in awarded_codes,
         })
     return out

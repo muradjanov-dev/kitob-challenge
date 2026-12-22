@@ -154,6 +154,13 @@ class ReferralService:
             Before it: the Premium days granted, 0 past the monthly cap."""
             from tgbot.models import Payment
             from tgbot.services import wallet
+            if wallet.is_live_launch() and wallet.HIDDEN:
+                # Hamyon yashirin (egasi, 2026-12-22): so'm o'rniga xuddi shuncha Kitobcha (1 Kitobcha = 1 so'm),
+                # haftalik chegara o'sha. Natija `kitobcha_award` da — xabar Kitobcha haqida bo'ladi.
+                if wallet.referrals_this_week(referrer) > wallet.REFERRAL_WEEKLY_CAP:
+                    return 0
+                kitobcha_award.append(referrer.update_ball(True, wallet.referral_reward(ref_count), reason="referral"))
+                return 0
             if wallet.is_live_launch():
                 return -wallet.pay_referral(referrer, ref_count)
 
@@ -170,6 +177,7 @@ class ReferralService:
             Payment.grant_or_extend(referrer, REFERRAL_PREMIUM_DAYS, amount=0)
             return REFERRAL_PREMIUM_DAYS
 
+        kitobcha_award = []
         awarded_days = await _award()
 
         # Referral BOOM bonus — only for users who joined the live boom event.
@@ -177,7 +185,8 @@ class ReferralService:
 
         # Notify parties
         await ReferralService._notify_admin(referrer, user, referral_code)
-        await ReferralService._notify_referrer(referrer, user, ref_count, awarded_days)
+        await ReferralService._notify_referrer(referrer, user, ref_count, awarded_days,
+                                               kitobcha=(kitobcha_award[0] if kitobcha_award else 0))
         if boom_payload:
             await ReferralService._notify_boom_payout(referrer, boom_payload)
 
@@ -277,10 +286,13 @@ class ReferralService:
             print(f"Failed to send referral notification to admin: {e}")
 
     @staticmethod
-    async def _notify_referrer(referrer: TelegramProfile, new_user: TelegramProfile, ref_count: int = 0, awarded_days: int = 0):
+    async def _notify_referrer(referrer: TelegramProfile, new_user: TelegramProfile, ref_count: int = 0, awarded_days: int = 0,
+                               kitobcha: int = 0):
         try:
             from tgbot.services import wallet
-            if awarded_days < 0:
+            if kitobcha:
+                reward_lines = [f"🪙 <b>+{kitobcha:,} Kitobcha</b> sovg'a! 🎁".replace(",", " ")]
+            elif awarded_days < 0:
                 som = f"{-awarded_days:,}".replace(",", " ")
                 reward_lines = [f"👛 <b>+{som} so'm</b> hamyoningizga tushdi! 🎁"]
                 if ref_count < wallet.REFERRAL_TIER:

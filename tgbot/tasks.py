@@ -872,6 +872,15 @@ _FEATURES_TEXT = (
     "⚙️ <b>Sozlamalar</b> — eslatmalar soni, til, tabriqlash filtrlari\n\n"
     "👥 <b>Referal</b> — do'stingizni taklif qiling: har biri uchun hamyoningizga 500 so'm"
 )
+# So'mli hamyon yashirin (services/wallet.HIDDEN) — shu matn hamyonsiz, referal Kitobchada.
+_FEATURES_TEXT_NO_WALLET = (_FEATURES_TEXT
+                            .replace("👛 <b>Hamyon</b> — hisobot to'lovi, to'ldirish, 1% keshbek va imtiyozlar\n\n", "")
+                            .replace("har biri uchun hamyoningizga 500 so'm", "har biri uchun 500 Kitobcha"))
+
+
+def _wallet_hidden_now() -> bool:
+    from tgbot.services import wallet as _w
+    return _w.hidden_now()
 
 
 def _features_keyboard():
@@ -885,10 +894,10 @@ def _features_keyboard():
                 {"text": "🏆 Yutuqlar", "callback_data": "menu:achievements"},
                 {"text": "📊 Reyting",  "callback_data": "menu:reyting"},
             ],
-            [
+            ([{"text": "⚙️ Sozlamalar", "callback_data": "menu:settings"}] if _wallet_hidden_now() else [
                 {"text": "👛 Hamyon",     "callback_data": "wallet:open"},
                 {"text": "⚙️ Sozlamalar", "callback_data": "menu:settings"},
-            ],
+            ]),
             [{"text": "❓ Qanday ishlaydi?", "callback_data": "menu:how"}],
         ]
     }
@@ -911,7 +920,7 @@ def send_daily_features():
                 url,
                 data={
                     "chat_id": chat_id,
-                    "text": _FEATURES_TEXT,
+                    "text": _FEATURES_TEXT_NO_WALLET if _wallet_hidden_now() else _FEATURES_TEXT,
                     "parse_mode": "HTML",
                     "reply_markup": keyboard,
                 },
@@ -2130,7 +2139,7 @@ def _pinned_balance_text(user) -> str:
     """The wallet lines heading the pinned progress message, from the launch
     on (empty before). refresh_pinned_balance keeps them current."""
     from tgbot.services import wallet as _wallet
-    if not _wallet.launched(user):
+    if not _wallet.shown(user):          # yashirin hamyon (wallet.HIDDEN) — qator ham, tugma ham yo'q
         return ""
 
     def _n(v):
@@ -2310,7 +2319,9 @@ def refresh_pinned_balance(user_id):
         return
     balance = _pinned_balance_text(user)
     mark = f"{user.last_progress_msg_id}:{balance}"
-    if not balance or cache.get(f"pinbal_shown:{user_id}") == mark:
+    from tgbot.services import wallet as _wallet
+    # Yashirin hamyon: bo'sh qator bilan ham bir marta qayta chizamiz — eski «👛 Hamyon» qatori ketadi.
+    if (not balance and not _wallet.hidden_for(user)) or cache.get(f"pinbal_shown:{user_id}") == mark:
         return
     text, markup = _progress_payload(user)
     try:
@@ -2752,6 +2763,7 @@ def send_daily_personal_report():
     from tgbot.services.premium import active_premium_user_ids as _prem_ids
     premium_user_ids = _prem_ids()
     _wallet_era = _wallet.is_live_launch()
+    _wallet_hidden = _wallet.hidden_now()   # so'mli hamyon yashirin — reklama yo'q, «hamyon» so'zi yo'q
 
     # Today's live-book reporters, ranked by pages (blocked excluded)
     today_rows = list(
@@ -2863,7 +2875,9 @@ def send_daily_personal_report():
                     f"🗃 Bu oy: {month_p} bet (o'tgan oy: {pm_p} bet) → <b>{_pct_str(pm_p, month_p)}</b>\n"
                     f"📈 Bu yil: {year_p} bet (o'tgan yil: {py_p} bet) → <b>{_pct_str(py_p, year_p)}</b>\n\n"
                     f"📚 <b>Umumiy:</b> Jami <b>{total_p} bet</b> o'qilgan\n\n"
-                    + (f"<i>👛 Hamyon a'zosi sifatida bu hisobotni har kuni 23:57 da olasiz.\n"
+                    + (f"<i>💎 Imtiyozli a'zo sifatida bu hisobotni har kuni 23:57 da olasiz.\n"
+                       if _wallet_hidden else
+                       f"<i>👛 Hamyon a'zosi sifatida bu hisobotni har kuni 23:57 da olasiz.\n"
                        if _wallet_era else
                        f"<i>💎 Premium a'zo sifatida bu hisobotni har kuni 23:57 da olasiz.\n") +
                     f"Davom eting — har bet kelajakka investitsiya! 🚀</i>"
@@ -2880,7 +2894,8 @@ def send_daily_personal_report():
                     f"📊 <b>Bugungi natijangiz</b>\n\n"
                     f"📖 <b>Bugun o'qidingiz:</b> <b>{today_p} bet</b>\n"
                     f"📈 <b>Trend:</b> {trend}\n"
-                    f"📚 <b>Jami o'qilgan:</b> <b>{total_p} bet</b>\n\n"
+                    f"📚 <b>Jami o'qilgan:</b> <b>{total_p} bet</b>"
+                    + ("" if _wallet_hidden else "\n\n"
                     + (f"💎 <b>Hamyonini bir martada 15 000 so'm va undan ko'p to'ldirganlar har kuni quyidagilarni oladi:</b>\n"
                        if _wallet_era else
                        f"💎 <b>Premium a'zolar har kuni quyidagilarni oladi:</b>\n") +
@@ -2889,7 +2904,7 @@ def send_daily_personal_report():
                     f"  • O'sish dinamikasi va batafsil tahlil\n\n"
                     + (f"<i>Hamyon: menyudan 👛 Hamyon tugmasini bosing!</i>"
                        if _wallet_era else
-                       f"<i>Premium obuna: menyudan 💎 Premium tugmasini bosing!</i>")
+                       f"<i>Premium obuna: menyudan 💎 Premium tugmasini bosing!</i>"))
                 )
 
             text += _near_top_line(rank, today_p)
@@ -6072,6 +6087,10 @@ def wallet_launch_tick():
 
 def _trial_premium_expiry_markup() -> str:
     from tgbot.services import wallet as _wallet
+    if _wallet.hidden_now():
+        return json.dumps({"inline_keyboard": [[
+            {"text": "🎁 Referal havolamni olish", "callback_data": "referral:link"},
+        ]]})
     if _wallet.is_live_launch():
         return json.dumps({"inline_keyboard": [[
             {"text": "👛 Hamyonni to'ldirish", "callback_data": "wallet:open"},
@@ -6221,7 +6240,8 @@ def grant_daily_ai_quiz_trial():
     text = (
         "🎁 <b>Tabriklaymiz! Sizga maxsus sovg'a!</b>\n\n"
         f"Keyingi <b>{AI_QUIZ_TRIAL_HOURS} soat</b> davomida 🤖 <b>AI yordamida quiz "
-        "yaratish</b> — odatda hamyonini bir martada 15 000 so'm to'ldirganlarga bepul ochiladigan funksiya — siz uchun ham ochiq!\n\n"
+        "yaratish</b> — " + ("odatda imtiyozli kitobxonlarga ochiladigan funksiya" if _wallet_hidden_now() else
+        "odatda hamyonini bir martada 15 000 so'm to'ldirganlarga bepul ochiladigan funksiya") + " — siz uchun ham ochiq!\n\n"
         "Matn, rasm yoki PDF yuboring — AI o'zi savollar tuzib beradi. "
         "Asosiy menyu → 📝 Kitob Quiz → 🤖 AI yordamida Quiz yaratish.\n\n"
         "⏳ Imkoniyat 1 soatdan keyin tugaydi — hoziroq sinab ko'ring!"
@@ -6544,7 +6564,7 @@ def send_admin_daily_report():
     wallet_block = ""
     try:
         from tgbot.services import wallet as _wallet
-        if _wallet.is_live_launch():
+        if _wallet.is_live_launch() and not _wallet.HIDDEN:
             wallet_block = _wallet.day_summary_text(_wallet.day_summary(today)) + "\n\n"
     except Exception as e:
         print(f"[admin_daily_report] wallet block failed: {e}")
@@ -6853,7 +6873,8 @@ def _game_teaser_text(slot):
         f"hozircha hech kim bilmaydi \U0001f60f\n\n"
         f"\U0001fa99 1/2/3-o'rin: <b>{REWARD_TIERS[0]}/{REWARD_TIERS[1]}/{REWARD_TIERS[2]} Kitobcha</b>, "
         f"ochko olgan hammaga <b>{PARTICIPATION}</b>\n"
-        f"\U0001f48e Hamyonini bir martada 15 000 so'm va undan ko'p to'ldirganlar <b>2 barobar</b> oladi\n"
+        + ("" if _wallet_hidden_now() else
+           f"\U0001f48e Hamyonini bir martada 15 000 so'm va undan ko'p to'ldirganlar <b>2 barobar</b> oladi\n") +
         f"\U0001f381 Kirish <b>BEPUL</b>\n\n"
         f"\u23f0 Boshlanish: <b>{when}</b>\n"
         f"O'yin guruhda e'lon qilinadi \u2014 hoziroq kirib turing \U0001f447"
@@ -6981,6 +7002,8 @@ def _announce_game(text, start_param, premium_note=True):
     # Pointless in the VIP arena — everyone in there is already Premium.
     from tgbot.services import wallet as _wallet
     note = WALLET_2X_NOTE if _wallet.is_live_launch() else PREMIUM_2X_NOTE
+    if _wallet.hidden_now():
+        premium_note = False        # so'mli hamyon yashirin — «hamyonni to'ldiring» eslatmasi yo'q
     if premium_note and note not in text and "VIP PREMIUM ARENA" not in text:
         text += note
     username = _get_bot_username()
@@ -8385,6 +8408,8 @@ def _premium_missed_line(w, prem_ids) -> str:
     if not w.get("reward") or w.get("user_id") in prem_ids:
         return ""
     from tgbot.services import wallet as _wallet
+    if _wallet.hidden_now():
+        return ""
     if _wallet.is_live_launch():
         return (f"\n\n💎 <i>Hamyonni bir martada 15 000 so'm to'ldirganingizda bu o'yinda "
                 f"<b>+{w['reward'] * 2} Kitobcha</b> olardingiz — ikki barobar.</i>")
@@ -8906,7 +8931,9 @@ def open_ad_auctions(force=False):
     lines.append("🛡 Havola administrator <b>moderatsiyasidan</b> o'tadi.")
     from tgbot.services import wallet as _wallet
     from tgbot.services.shop_links import button as _product_button
-    if _wallet.is_live_launch():
+    if _wallet.hidden_now():
+        lines.append("💎 <b>Imtiyozli kitobxonlar</b> qatnasha oladi.\n")
+    elif _wallet.is_live_launch():
         lines.append("👛 <b>Hamyonini bir martada 15 000 so'm va undan ko'p</b> to'ldirgan kitobxonlar qatnasha oladi.\n")
     else:
         lines.append("⭐️ <b>Faqat Premium a'zolar</b> qatnasha oladi.\n")

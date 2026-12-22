@@ -768,6 +768,7 @@
     // Kitobcha (owner, 2026-11-11). Every amount of a product is in its own
     // currency; these helpers pick the balance, unit, icon and bid step.
     let wallet = 0;
+    let walletShown = false;   // server sends wallet_balance: null while the so'm wallet is hidden
     const SOM_STEP = 1000;
     const isSom = (p) => p && p.currency === "som";
     const balFor = (p) => isSom(p) ? wallet : balance;
@@ -777,7 +778,8 @@
     const coinFor = (p) => isSom(p) ? '<span style="font-size:15px">💵</span>' : '<span class="mini-coin"></span>';
     function takeBalances(d) {
       if (d && typeof d.balance === "number") balance = d.balance;
-      if (d && typeof d.wallet_balance === "number") wallet = d.wallet_balance;
+      if (d && typeof d.wallet_balance === "number") { wallet = d.wallet_balance; walletShown = true; }
+      else if (d && d.wallet_balance === null) walletShown = false;
     }
 
     // ─── Sound engine (Web Audio API, synthesized) ───────────
@@ -890,7 +892,7 @@
       document.getElementById("balanceWrap").style.display = "block";
       const el = document.getElementById("balanceVal");
       el.textContent = balance;
-      document.getElementById("walletLine").style.display = "block";
+      document.getElementById("walletLine").style.display = walletShown ? "block" : "none";
       document.getElementById("walletVal").textContent = fmtNum(wallet);
       if (pulse) {
         el.parentNode.classList.remove("pulse");

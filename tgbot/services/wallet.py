@@ -77,6 +77,34 @@ def set_testers(telegram_ids) -> None:
     _testers_memo["at"] = 0.0
 
 
+# Egasi, 2026-12-22: "pullik haqiqiy so'mlik qismini butunlay hammadan olib tashla, yashirib qo'y.
+# Lekin o'chirib tashlama, hech kim ko'rmasin. Xuddi olib tashlangandek tuyulsin." Kitobcha qoladi.
+# HIDDEN = True: hamyon (so'm) hech qayerda ko'rinmaydi — menyu tugmasi, /hamyon, to'ldirish, so'mli
+# do'kon/auksion, so'mli AI quiz to'lovi, so'mli bonus/referal xabarlari, hamyon reklamalari.
+# Ma'lumotlar (balans, tranzaksiyalar) va kod joyida turadi: False qilinsa hammasi qaytadi.
+# Wallet testerlari (internal/ops/wallet-testers/) yashirin holatda ham ko'radi — sinash uchun.
+HIDDEN = True
+
+
+def shown(user=None) -> bool:
+    """Is the so'm wallet visible to this reader? Every user-facing wallet surface asks this."""
+    if not launched(user):
+        return False
+    if not HIDDEN:
+        return True
+    return bool(user is not None and int(getattr(user, "telegram_id", 0) or 0) in _testers())
+
+
+def hidden_now() -> bool:
+    """Wallet era, wallet hidden — for texts with no particular reader (broadcasts, group posts)."""
+    return is_live_launch() and HIDDEN
+
+
+def hidden_for(user=None) -> bool:
+    """The wallet era has started but the wallet is hidden from this reader."""
+    return launched(user) and not shown(user)
+
+
 def launched(user=None) -> bool:
     if timezone.localdate() >= LAUNCH_DATE:
         return True

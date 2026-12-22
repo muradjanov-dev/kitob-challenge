@@ -637,6 +637,7 @@ async def _menu_premium(call, user, state: FSMContext):
     # From the wallet launch the Premium button opens the wallet instead.
     from tgbot.services import wallet as _wallet
     if user and _wallet.launched(user):
+        # show_wallet: yashirin bo'lsa (wallet.HIDDEN) — bosh menyu, Premium ham emas.
         from tgbot.bot.handlers.users.wallet import show_wallet
         await show_wallet(call.message, user)
         return
@@ -845,32 +846,63 @@ _HOW_PAGES_UZ = (
 )
 
 
+def _sp(v) -> str:
+    return f"{int(v):,}".replace(",", " ")
+
+
+def _how_pages() -> tuple:
+    """Hamyon yashirin bo'lsa (wallet.HIDDEN, egasi 2026-12-22) — hamyon sahifasisiz 2 sahifa, so'm yo'q."""
+    from tgbot.services import wallet as _w
+    if not (_w.is_live_launch() and _w.HIDDEN):
+        return _HOW_PAGES_UZ
+    p1, _p2, p3 = _HOW_PAGES_UZ
+    p1 = (p1.replace("1/3", "1/2").replace("Unda uchta eshik bor", "Unda ikkita eshik bor")
+          .replace("Lekin bu kalit ishlashi uchun yana bitta narsa kerak... 🤫\n"
+                   "U nima ekanini ikkinchi eshik ortida bilasiz 👇",
+                   "Hisobot yuborish — bepul ✨ Eng qiziq joyi esa ikkinchi eshik ortida 👇"))
+    p3 = (p3.replace("3/3", "2/2").replace("3-eshik", "2-eshik")
+          .replace("u birinchi hisobotini yuborganda hamyoningizga <b>500 so'm</b>, "
+                   "30-taklifdan keyin esa har biri uchun <b>1 000 so'm</b> 🎁",
+                   f"u birinchi hisobotini yuborganda sizga <b>{_sp(_w.REFERRAL_SOM)} Kitobcha</b>, "
+                   f"{_w.REFERRAL_TIER}-taklifdan keyin esa har biri uchun <b>{_sp(_w.REFERRAL_SOM_AFTER)} Kitobcha</b> 🎁"))
+    # Noyabrdagi so'mlik jamg'arma — o'tgan va so'mli: yashirin holatda olib tashlanadi.
+    start = p3.find("🤫 Va eng katta sir")
+    end = p3.find("Xarita tugadi")
+    if start != -1 and end > start:
+        p3 = p3[:start] + p3[end:]
+    return (p1, p3)
+
+
 def _how_page_kb(page: int) -> InlineKeyboardMarkup:
     kb = InlineKeyboardMarkup(row_width=2)
     nav = []
     if page > 1:
-        nav.append(InlineKeyboardButton(f"⬅️ {page - 1}/3", callback_data=f"how:{page - 1}"))
-    if page < len(_HOW_PAGES_UZ):
-        nav.append(InlineKeyboardButton(f"Keyingi sir ➡️ {page + 1}/3", callback_data=f"how:{page + 1}"))
+        nav.append(InlineKeyboardButton(f"⬅️ {page - 1}/{len(_how_pages())}", callback_data=f"how:{page - 1}"))
+    if page < len(_how_pages()):
+        nav.append(InlineKeyboardButton(f"Keyingi sir ➡️ {page + 1}/{len(_how_pages())}", callback_data=f"how:{page + 1}"))
     kb.row(*nav)
-    if page == len(_HOW_PAGES_UZ):
+    if page == len(_how_pages()):
         kb.row(InlineKeyboardButton("📚 Hisobot yuborish", callback_data="cta_send_report"))
-        kb.row(InlineKeyboardButton("👛 Hamyon", callback_data="wallet:open"),
-               InlineKeyboardButton("👥 Do'st taklif qilish", callback_data="referral:link"))
+        from tgbot.services import wallet as _w
+        if _w.is_live_launch() and _w.HIDDEN:
+            kb.row(InlineKeyboardButton("👥 Do'st taklif qilish", callback_data="referral:link"))
+        else:
+            kb.row(InlineKeyboardButton("👛 Hamyon", callback_data="wallet:open"),
+                   InlineKeyboardButton("👥 Do'st taklif qilish", callback_data="referral:link"))
     return kb
 
 
 @dp.callback_query_handler(lambda c: c.data and c.data.startswith("how:"), state="*")
 async def how_it_works_page(call: types.CallbackQuery, state: FSMContext):
     try:
-        page = max(1, min(len(_HOW_PAGES_UZ), int(call.data.split(":")[1])))
+        page = max(1, min(len(_how_pages()), int(call.data.split(":")[1])))
     except ValueError:
         page = 1
     await call.answer()
     try:
-        await call.message.edit_text(_HOW_PAGES_UZ[page - 1], parse_mode="HTML", reply_markup=_how_page_kb(page))
+        await call.message.edit_text(_how_pages()[page - 1], parse_mode="HTML", reply_markup=_how_page_kb(page))
     except Exception:
-        await call.message.answer(_HOW_PAGES_UZ[page - 1], parse_mode="HTML", reply_markup=_how_page_kb(page))
+        await call.message.answer(_how_pages()[page - 1], parse_mode="HTML", reply_markup=_how_page_kb(page))
 
 
 _HOW_IT_WORKS_RU = (
@@ -955,7 +987,7 @@ async def _show_how_it_works(message, user):
     if lang == "ru":
         await message.answer(_HOW_IT_WORKS_RU, parse_mode="HTML", reply_markup=_how_it_works_kb(lang))
         return
-    await message.answer(_HOW_PAGES_UZ[0], parse_mode="HTML", reply_markup=_how_page_kb(1))
+    await message.answer(_how_pages()[0], parse_mode="HTML", reply_markup=_how_page_kb(1))
 
 
 async def _menu_how_it_works(call, user, _state: FSMContext):
@@ -1388,24 +1420,32 @@ async def show_referral_link_screen(message: types.Message, user):
     from tgbot.services import wallet as _wallet
     week = await sync_to_async(_wallet.referrals_this_week)(user)
     tier, low, high = _wallet.REFERRAL_TIER, _wallet.REFERRAL_SOM, _wallet.REFERRAL_SOM_AFTER
-    som = lambda v: f"{v:,}".replace(",", " ")  # noqa: E731
+    # Hamyon yashirin (wallet.HIDDEN): mukofot Kitobchada beriladi (services/referral.py) — so'm so'zi yo'q.
+    _hid = _wallet.hidden_for(user)
+    if _hid:
+        som = lambda v: f"{v:,}".replace(",", " ") + " Kitobcha"  # noqa: E731
+    else:
+        som = lambda v: f"{v:,}".replace(",", " ") + " so'm"  # noqa: E731
+    som_ru = (lambda v: f"{v:,}".replace(",", " ") + " Kitobcha") if _hid else (lambda v: f"{v:,}".replace(",", " ") + " сум")  # noqa: E731
+    where_uz = "sizga" if _hid else "hamyoningizga"
+    where_ru = "вам" if _hid else "в кошелёк"
     left = max(0, tier - ref_count)
     text = _t(
         lang,
         f"🔗 <b>Sizning taklif havolangiz:</b>\n<code>{ref_link}</code>\n\n"
         f"📊 Jami taklif: <b>{ref_count}</b> ta · bu hafta: <b>{week}</b> ta\n"
-        f"🎁 Har bir taklif uchun hamyoningizga: <b>{som(low)} so'm</b>, {tier}-taklifdan keyin — "
-        f"<b>{som(high)} so'm</b>\n"
-        + (f"💡 Yana <b>{left}</b> ta taklifdan keyin har biri {som(high)} so'm bo'ladi!\n" if left
-           else f"🔥 Siz {tier} tadan oshdingiz — har bir yangi taklif {som(high)} so'm!\n")
-        + f"🛡 Haftasiga ko'pi bilan {som(_wallet.REFERRAL_WEEKLY_CAP)} ta taklif uchun to'lanadi.\n\n"
+        f"🎁 Har bir taklif uchun {where_uz}: <b>{som(low)}</b>, {tier}-taklifdan keyin — "
+        f"<b>{som(high)}</b>\n"
+        + (f"💡 Yana <b>{left}</b> ta taklifdan keyin har biri {som(high)} bo'ladi!\n" if left
+           else f"🔥 Siz {tier} tadan oshdingiz — har bir yangi taklif {som(high)}!\n")
+        + f"🛡 Haftasiga ko'pi bilan {_wallet.REFERRAL_WEEKLY_CAP} ta taklif uchun to'lanadi.\n\n"
         f"<i>(Eslatma: taklif faqat do'stingiz birinchi kitob hisobotini yuborgach hisoblanadi — shunchaki /start bosish yetarli emas.)</i>",
         f"🔗 <b>Ваша реферальная ссылка:</b>\n<code>{ref_link}</code>\n\n"
         f"📊 Всего приглашений: <b>{ref_count}</b> · на этой неделе: <b>{week}</b>\n"
-        f"🎁 За каждое приглашение в кошелёк: <b>{som(low)} сум</b>, после {tier}-го — <b>{som(high)} сум</b>\n"
-        + (f"💡 Ещё <b>{left}</b> приглашений — и каждое будет по {som(high)} сум!\n" if left
-           else f"🔥 Больше {tier} приглашений — каждое новое {som(high)} сум!\n")
-        + f"🛡 Оплачивается не более {som(_wallet.REFERRAL_WEEKLY_CAP)} приглашений в неделю.\n\n"
+        f"🎁 За каждое приглашение {where_ru}: <b>{som_ru(low)}</b>, после {tier}-го — <b>{som_ru(high)}</b>\n"
+        + (f"💡 Ещё <b>{left}</b> приглашений — и каждое будет по {som_ru(high)}!\n" if left
+           else f"🔥 Больше {tier} приглашений — каждое новое {som_ru(high)}!\n")
+        + f"🛡 Оплачивается не более {_wallet.REFERRAL_WEEKLY_CAP} приглашений в неделю.\n\n"
         f"<i>(Примечание: приглашение засчитывается только после того, как ваш друг отправит свой первый отчёт о книге — одного /start недостаточно.)</i>",
     )
 

@@ -11,6 +11,12 @@ from tgbot.bot.utils import aget_user, bot_username
 from tgbot.bot.states.main import QuizCreateState, QuizEditState, QuizBattleState
 from tgbot.models import Quiz, QuizQuestion, QuizOption, QuizSession, QuizParticipant, TelegramProfile
 
+def _member_note() -> str:
+    """Hamyon reklamasi — so'mli hamyon yashirin bo'lsa (wallet.HIDDEN) bo'sh."""
+    from tgbot.services import wallet as _w
+    return "" if _w.hidden_now() else "💎 Hamyonini bir martada 15 000 so'm va undan ko'p to'ldirganlar har kuni bepul tuzadi."
+
+
 
 # ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -114,7 +120,7 @@ async def offer_ai_quiz_start(target_message, user, state: FSMContext):
             "⭐ <b>Mablag' yetarli emas</b>\n\n"
             f"AI quiz narxi — {billing.price_text()}; eng kichik quiz ({billing.MIN_QUESTIONS} savol) — "
             f"<b>{billing.price_text(billing.price_for(billing.MIN_QUESTIONS))}</b>.\n"
-            "💎 Hamyonini bir martada 15 000 so'm va undan ko'p to'ldirganlar har kuni bepul tuzadi.",
+            + _member_note(),
             parse_mode="HTML",
         )
         return
@@ -323,9 +329,12 @@ async def quiz_admin_router(call: types.CallbackQuery, state: FSMContext):
     if action == "ai":
         if not await _has_ai_quiz_access(user):
             from tgbot.services.ai_quiz_billing import price_text
+            from tgbot.services import wallet as _wallet
             await call.answer(
-                f"🤖 AI quiz narxi — {price_text()}. Hamyoningizda ham, Kitobchada ham "
-                "yetarli mablag' yo'q.",
+                (f"🤖 AI quiz narxi — {price_text()}. Kitobchangiz yetarli emas."
+                 if _wallet.hidden_for(user) else
+                 f"🤖 AI quiz narxi — {price_text()}. Hamyoningizda ham, Kitobchada ham "
+                 "yetarli mablag' yo'q."),
                 show_alert=True,
             )
             return
